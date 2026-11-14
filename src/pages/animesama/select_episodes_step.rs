@@ -236,12 +236,20 @@ impl SelectEpisodesStepState {
             }
 
             KeyCode::Char('h') => {
+                if self.result_list_items.is_empty() {
+                    return None;
+                }
+
                 self.selected_player_index = (self.selected_player_index
                     + (self.result_list_items.len() - 1))
                     % self.result_list_items.len();
             }
 
             KeyCode::Char('l') => {
+                if self.result_list_items.is_empty() {
+                    return None;
+                }
+
                 self.selected_player_index =
                     (self.selected_player_index + 1) % self.result_list_items.len();
             }
