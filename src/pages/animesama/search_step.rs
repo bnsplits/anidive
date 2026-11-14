@@ -22,7 +22,8 @@ use crate::{
     pages::{
         InputMode, PageState,
         animesama::{
-            AnimeSamaPageStep, AnimeResult, AnimeSamaEvent, select_season_step::SelectSeasonStepState,
+            AnimeResult, AnimeSamaEvent, AnimeSamaPageStep,
+            select_season_step::SelectSeasonStepState,
         },
     },
 };
@@ -179,10 +180,10 @@ impl SearchStepState {
 
             KeyCode::Char('j') => {
                 if let Some(selected_index) = self.result_list_state.selected() {
-                    let len = self.result_list_items.len();
-                    if len == 0 {
+                    if self.result_list_items.is_empty() {
                         return None;
                     }
+                    let len = self.result_list_items.len();
                     let next_index = (selected_index + 1) % (len);
                     self.result_list_state.select(Some(next_index));
                 }
@@ -190,10 +191,10 @@ impl SearchStepState {
 
             KeyCode::Char('k') => {
                 if let Some(selected_index) = self.result_list_state.selected() {
-                    let len = self.result_list_items.len();
-                    if len == 0 {
+                    if self.result_list_items.is_empty() {
                         return None;
                     }
+                    let len = self.result_list_items.len();
                     let previous_index = (selected_index + len - 1) % len;
                     self.result_list_state.select(Some(previous_index));
                 }

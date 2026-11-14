@@ -22,7 +22,7 @@ use crate::{
     pages::{
         InputMode, PageState,
         animesama::{
-            AnimeSamaPageStep, AnimeSamaEvent, SeasonResult,
+            AnimeSamaEvent, AnimeSamaPageStep, SeasonResult,
             select_episodes_step::SelectEpisodesStepState,
         },
     },
@@ -99,10 +99,10 @@ impl SelectLangStepState {
 
             KeyCode::Char('j') => {
                 if let Some(selected_index) = self.result_list_state.selected() {
-                    let len = self.result_list_items.len();
-                    if len == 0 {
+                    if self.result_list_items.is_empty() {
                         return None;
                     }
+                    let len = self.result_list_items.len();
                     let next_index = (selected_index + 1) % (len);
                     self.result_list_state.select(Some(next_index));
                 }
@@ -110,10 +110,10 @@ impl SelectLangStepState {
 
             KeyCode::Char('k') => {
                 if let Some(selected_index) = self.result_list_state.selected() {
-                    let len = self.result_list_items.len();
-                    if len == 0 {
+                    if self.result_list_items.is_empty() {
                         return None;
                     }
+                    let len = self.result_list_items.len();
                     let previous_index = (selected_index + len - 1) % len;
                     self.result_list_state.select(Some(previous_index));
                 }
