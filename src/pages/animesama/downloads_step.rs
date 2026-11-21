@@ -4,6 +4,7 @@ use std::{
     process::{Command, Stdio},
     sync::mpsc,
     thread,
+    time::Duration,
 };
 
 use crossterm::event::{KeyCode, KeyEvent};
@@ -15,6 +16,12 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Gauge, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
+use regex::Regex;
+use reqwest::{
+    blocking::Client,
+    header::{HeaderValue, REFERER},
+};
+use serde_json::Value;
 
 use crate::{
     ThreadEvent,
@@ -31,6 +38,85 @@ pub struct DownloadsStepState {
     pub range: String,
     pub full_dir_path: Vec<String>,
     pub preview_scroll: u16,
+    pub jeton: String,
+    pub page_url: String,
+}
+
+fn page_origin(page_url: &str) -> String {
+    let Some(scheme_end) = page_url.find("://") else {
+        return "https://anime-sama.to".to_string();
+    };
+
+    match page_url[scheme_end + 3..].find('/') {
+        Some(path_start) => page_url[..scheme_end + 3 + path_start].to_string(),
+        None => page_url.to_string(),
+    }
+}
+
+fn parse_jeton(html: &str) -> Option<String> {
+    Regex::new(r#"var\s+epsJeton\s*=\s*"([^"]*)""#)
+        .ok()?
+        .captures(html)
+        .map(|c| c[1].to_string())
+}
+
+fn refresh_jeton(client: &Client, page_url: &str) -> Option<String> {
+    let html = client
+        .get(page_url)
+        .send()
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .text()
+        .ok()?;
+
+    parse_jeton(&html)
+}
+
+fn resolve_episode_url(page_url: &str, jeton: &mut String, token: &str) -> Option<String> {
+    let Some(id) = token.strip_prefix("lien:") else {
+        return Some(token.to_string());
+    };
+
+    let client = Client::builder()
+        .user_agent("Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0")
+        .build()
+        .ok()?;
+
+    let origin = page_origin(page_url);
+
+    for attempt in 0..3 {
+        let url = format!("{}/api/lien.php?j={}&l={}", origin, jeton, id);
+
+        let resp = client
+            .get(&url)
+            .header(REFERER, HeaderValue::from_str(page_url).ok()?)
+            .send()
+            .ok()?;
+
+        let status = resp.status();
+        let body: Value = resp.json().ok()?;
+
+        if let Some(url) = body.get("u").and_then(Value::as_str) {
+            return Some(url.to_string());
+        }
+
+        let erreur = body.get("erreur").and_then(Value::as_str).unwrap_or("");
+
+        if attempt == 0 && (status == 403 || erreur == "expire" || erreur == "jeton") {
+            *jeton = refresh_jeton(&client, page_url)?;
+            continue;
+        }
+
+        if attempt < 2 && (status.is_server_error() || status == 429) {
+            thread::sleep(Duration::from_secs(1));
+            continue;
+        }
+
+        return None;
+    }
+
+    None
 }
 
 impl DownloadsStepState {
@@ -229,6 +315,8 @@ impl DownloadsStepState {
         let mut episode_queue = self.episodes.clone();
         let send_tx = tx.clone();
         let full_dir_path = self.full_dir_path.clone();
+        let mut jeton = self.jeton.clone();
+        let page_url = self.page_url.clone();
 
         let _ = tx.send(ThreadEvent::AppEvent(crate::AppEvent::DisableRestart));
 
@@ -250,6 +338,24 @@ impl DownloadsStepState {
                     path: path.clone(),
                     eta: "".into(),
                 };
+
+                let Some(url) = resolve_episode_url(&page_url, &mut jeton, &episode.url) else {
+                    episode.status = DownloadStatus::Failed;
+
+                    let _ = send_tx.send(ThreadEvent::AnimeSamaEvent(AnimeSamaEvent::Downloads {
+                        current_episode: Some(episode.clone()),
+                    }));
+
+                    continue;
+                };
+
+                episode.url = url;
+
+                match EpisodeProvider::from_url(&episode.url) {
+                    EpisodeProvider::Unknown => {}
+                    provider => episode.provider = provider,
+                }
+
                 let url = &episode.url;
                 let link = match episode.provider {
                     EpisodeProvider::Sendvid => sendvid::extract_sendvid_video_source(url),

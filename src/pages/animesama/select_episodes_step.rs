@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     sync::mpsc::{self, Sender},
     thread,
     time::Duration,
@@ -21,6 +22,7 @@ use reqwest::{
     blocking::Client,
     header::{HeaderMap, HeaderValue, REFERER},
 };
+use serde_json::Value;
 use throbber_widgets_tui::{Throbber, ThrobberState};
 use tui_input::{Input, backend::crossterm::EventHandler};
 
@@ -44,6 +46,7 @@ pub struct SelectEpisodesStepState {
     pub is_fetching: bool,
     pub selected_player_index: usize,
     pub input: Input,
+    pub eps_jeton: String,
 }
 
 impl SelectEpisodesStepState {
@@ -324,6 +327,8 @@ impl SelectEpisodesStepState {
                             full_dir_path: full_path,
                             range,
                             preview_scroll: 0,
+                            jeton: self.eps_jeton.clone(),
+                            page_url: self.selected_lang.1.clone(),
                         };
                         downloads_state.start_downlaods(tx);
                         downloads_state
@@ -343,6 +348,7 @@ impl SelectEpisodesStepState {
             poll,
             fetch_episodes_result,
             fetch_episodes_error_message,
+            eps_jeton,
         } = event
         {
             if *poll {
@@ -351,6 +357,7 @@ impl SelectEpisodesStepState {
 
             if fetch_episodes_result.is_some() {
                 self.result_list_items = fetch_episodes_result.clone().unwrap();
+                self.eps_jeton = eps_jeton.clone();
                 self.preview_scroll = 0;
                 self.is_fetching = false;
             }
@@ -383,6 +390,7 @@ impl SelectEpisodesStepState {
                         poll: true,
                         fetch_episodes_result: None,
                         fetch_episodes_error_message: String::new(),
+                        eps_jeton: String::new(),
                     }))
                     .unwrap();
             }
@@ -392,7 +400,7 @@ impl SelectEpisodesStepState {
         let fetch_tx = tx.clone();
         let selected_lang = self.selected_lang.clone();
         thread::spawn(move || {
-            let url = format!("{}/episodes.js", selected_lang.1.clone());
+            let url = selected_lang.1.clone();
 
             let res: Result<String, String> = (|| {
                 let mut headers = HeaderMap::new();
@@ -421,48 +429,94 @@ impl SelectEpisodesStepState {
             })();
 
             if let Ok(res) = &res {
-                /* Format the episodes.js content into a list of players each having episodes */
-                let block = Regex::new(r"(?sm)^[ \t]*var\s+eps(\d+)\s*=\s*\[(.*?)\]").unwrap();
-                let item = Regex::new(r#"['"]([^'"]*)['"]"#).unwrap();
+                let block = Regex::new(r#"(?s)var\s+eps(\d+)\s*=\s*(\[[^\]]*\])"#).unwrap();
+                let meta_re = Regex::new(r#"(?s)var\s+epsMeta\s*=\s*(\{.*?\})\s*;"#).unwrap();
+                let jeton_re = Regex::new(r#"var\s+epsJeton\s*=\s*"([^"]*)""#).unwrap();
+                let ordre_re = Regex::new(r#"var\s+epsOrdreFinal\s*=\s*(true|false)"#).unwrap();
 
-                let mut players: Vec<EpisodePlayer> = block
+                let meta: HashMap<String, Value> = meta_re
+                    .captures(res)
+                    .and_then(|c| serde_json::from_str(&c[1]).ok())
+                    .unwrap_or_default();
+
+                let jeton = jeton_re
+                    .captures(res)
+                    .map(|c| c[1].to_string())
+                    .unwrap_or_default();
+
+                let ordre_final = ordre_re
+                    .captures(res)
+                    .map(|c| &c[1] == "true")
+                    .unwrap_or(false);
+
+                let mut players: Vec<(usize, EpisodePlayer)> = block
                     .captures_iter(res)
-                    .map(|c| {
-                        let episodes = item
-                            .captures_iter(&c[2])
-                            .enumerate()
-                            .map(|(i, m)| {
-                                let url = m[1].to_string();
-                                Episode {
-                                    name: format!("Episode {}", i + 1),
-                                    provider: EpisodeProvider::from_url(&url),
-                                    status: DownloadStatus::Pending,
-                                    url,
-                                }
-                            })
-                            .collect();
+                    .filter_map(|c| {
+                        let index = c[1].parse().ok()?;
+                        let tokens: Vec<String> = serde_json::from_str(&c[2]).ok()?;
 
-                        EpisodePlayer {
-                            name: format!("Player {}", &c[1]),
-                            episodes,
-                        }
+                        let episodes = tokens
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, token)| {
+                                let token = token.trim();
+                                if token.is_empty() {
+                                    return None;
+                                }
+
+                                let provider = if let Some(id) = token.strip_prefix("lien:") {
+                                    meta.get(id)
+                                        .and_then(Value::as_array)
+                                        .and_then(|values| values.iter().find_map(Value::as_str))
+                                        .map_or(EpisodeProvider::Unknown, EpisodeProvider::from_url)
+                                } else {
+                                    EpisodeProvider::from_url(token)
+                                };
+
+                                Some(Episode {
+                                    name: format!("Episode {}", i + 1),
+                                    provider,
+                                    status: DownloadStatus::Pending,
+                                    url: token.to_string(),
+                                })
+                            })
+                            .collect::<Vec<Episode>>();
+
+                        Some((
+                            index,
+                            EpisodePlayer {
+                                name: format!("Player {}", index),
+                                episodes,
+                            },
+                        ))
                     })
+                    .filter(|(_, player)| !player.episodes.is_empty())
                     .collect();
 
-                players.sort_by(|a, b| a.name.cmp(&b.name));
+                players.sort_by_key(|(index, _)| *index);
 
-                /* Intervert 'Player 1' and 'Player 2' because that's what anime-sama do */
-                let p1 = players.iter().position(|p| p.name == "Player 1");
-                let p2 = players.iter().position(|p| p.name == "Player 2");
-                if let (Some(p1), Some(p2)) = (p1, p2) {
-                    let tmp = std::mem::take(&mut players[p1].episodes);
-                    players[p1].episodes = std::mem::replace(&mut players[p2].episodes, tmp);
+                let mut players: Vec<EpisodePlayer> =
+                    players.into_iter().map(|(_, player)| player).collect();
+
+                if !ordre_final && players.len() > 1 {
+                    let tmp = std::mem::take(&mut players[0].episodes);
+                    players[0].episodes = std::mem::replace(&mut players[1].episodes, tmp);
                 }
+
+                let error = if players.is_empty() {
+                    "no episodes found"
+                } else if jeton.is_empty() {
+                    "episode token not found"
+                } else {
+                    ""
+                };
 
                 let _ = fetch_tx.send(ThreadEvent::AnimeSamaEvent(AnimeSamaEvent::Episodes {
                     poll: false,
-                    fetch_episodes_result: Some(players),
-                    fetch_episodes_error_message: String::new(),
+                    fetch_episodes_result: (!players.is_empty() && !jeton.is_empty())
+                        .then_some(players),
+                    fetch_episodes_error_message: error.to_string(),
+                    eps_jeton: jeton,
                 }));
             }
 
@@ -471,6 +525,7 @@ impl SelectEpisodesStepState {
                     poll: false,
                     fetch_episodes_result: None,
                     fetch_episodes_error_message: e.to_string(),
+                    eps_jeton: String::new(),
                 }));
             }
 

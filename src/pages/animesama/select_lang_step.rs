@@ -152,6 +152,7 @@ impl SelectLangStepState {
                         selected_player_index: 0,
                         input: Input::default(),
                         selected_lang,
+                        eps_jeton: String::new(),
                     };
                     episodes_state.fetch_episodes(tx);
                     episodes_state

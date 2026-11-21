@@ -56,10 +56,14 @@ impl Display for EpisodeProvider {
 impl EpisodeProvider {
     fn from_url(url: &str) -> Self {
         const HOSTS: &[(&str, EpisodeProvider)] = &[
-            ("ansembed.net", EpisodeProvider::Ansembed),
+            ("ansembed.", EpisodeProvider::Ansembed),
+            ("vidmoly.", EpisodeProvider::Ansembed),
             ("uqload.", EpisodeProvider::Uqload),
             ("sendvid.com", EpisodeProvider::Sendvid),
             ("embed4me.com", EpisodeProvider::Embed4me),
+            ("player4me.com", EpisodeProvider::Embed4me),
+            ("4meplayer.com", EpisodeProvider::Embed4me),
+            ("voe.", EpisodeProvider::Voe),
             ("teresapoliticallearn.com", EpisodeProvider::Voe),
         ];
 
@@ -128,6 +132,7 @@ pub enum AnimeSamaEvent {
         poll: bool,
         fetch_episodes_result: Option<Vec<EpisodePlayer>>,
         fetch_episodes_error_message: String,
+        eps_jeton: String,
     },
 
     Downloads {
