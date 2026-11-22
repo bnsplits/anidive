@@ -116,11 +116,15 @@ impl NyaaPage {
         let tx = self.tx.clone();
         let next_step = match &mut self.current_step {
             NyaaPageStep::Search(s) => s.handle_crossterm_key(page_state, tx, key_event),
-            NyaaPageStep::Downloads(s) => s.handle_crossterm_key(key_event),
+            NyaaPageStep::Downloads(s) => s.handle_crossterm_key(tx, key_event),
         };
 
         if let Some(next_step) = next_step {
             self.current_step = next_step;
+        }
+
+        if let NyaaPageStep::Downloads(s) = &self.current_step {
+            self.state.helps = s.helps();
         }
     }
 
@@ -129,6 +133,10 @@ impl NyaaPage {
         match &mut self.current_step {
             NyaaPageStep::Search(s) => s.handle_thread_event(event),
             NyaaPageStep::Downloads(s) => s.handle_thread_event(event),
+        };
+
+        if let NyaaPageStep::Downloads(s) = &self.current_step {
+            self.state.helps = s.helps();
         }
     }
 }

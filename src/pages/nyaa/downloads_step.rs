@@ -51,6 +51,16 @@ pub struct DownloadsStepState {
 }
 
 impl DownloadsStepState {
+    pub fn helps(&self) -> Vec<(String, String)> {
+        let mut helps = vec![("[enter]".into(), "open folder".into())];
+
+        if matches!(&self.status, Some(NyaaDownloadStatus::Failed)) {
+            helps.push(("[r]".into(), "retry".into()));
+        }
+
+        helps
+    }
+
     /// View
     pub fn view(&mut self, _input_mode: InputMode, area: Rect, frame: &mut Frame) {
         let [name_layout, gauge_layout] =
@@ -112,15 +122,32 @@ impl DownloadsStepState {
     }
 
     /// Handle crossterm keys
-    pub fn handle_crossterm_key(&mut self, key_event: KeyEvent) -> Option<NyaaPageStep> {
-        if key_event.code == KeyCode::Enter {
-            let _ = Command::new("xdg-open")
-                .arg(&self.download_dir)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .process_group(0)
-                .spawn();
+    pub fn handle_crossterm_key(
+        &mut self,
+        tx: mpsc::Sender<ThreadEvent>,
+        key_event: KeyEvent,
+    ) -> Option<NyaaPageStep> {
+        match key_event.code {
+            KeyCode::Char('r') => {
+                if !matches!(&self.status, Some(NyaaDownloadStatus::Failed)) {
+                    return None;
+                }
+
+                self.status = None;
+                self.start_downloads(tx);
+            }
+
+            KeyCode::Enter => {
+                let _ = Command::new("xdg-open")
+                    .arg(&self.download_dir)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .process_group(0)
+                    .spawn();
+            }
+
+            _ => {}
         }
 
         None
