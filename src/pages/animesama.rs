@@ -214,11 +214,15 @@ impl AnimeSamaPage {
             AnimeSamaPageStep::SelectEpisodes(s) => {
                 s.handle_crossterm_key(page_state, tx, key_event)
             }
-            AnimeSamaPageStep::Downloads(s) => s.handle_crossterm_key(key_event),
+            AnimeSamaPageStep::Downloads(s) => s.handle_crossterm_key(tx, key_event),
         };
 
         if let Some(next_step) = next_step {
             self.current_step = next_step;
+        }
+
+        if let AnimeSamaPageStep::Downloads(s) = &self.current_step {
+            self.state.helps = s.helps();
         }
     }
 
@@ -231,5 +235,9 @@ impl AnimeSamaPage {
             AnimeSamaPageStep::SelectEpisodes(s) => s.handle_thread_event(event),
             AnimeSamaPageStep::Downloads(s) => s.handle_thread_event(event),
         };
+
+        if let AnimeSamaPageStep::Downloads(s) = &self.current_step {
+            self.state.helps = s.helps();
+        }
     }
 }

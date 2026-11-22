@@ -120,6 +120,30 @@ fn resolve_episode_url(page_url: &str, jeton: &mut String, token: &str) -> Optio
 }
 
 impl DownloadsStepState {
+    pub fn helps(&self) -> Vec<(String, String)> {
+        let mut helps = vec![
+            ("[enter]".into(), "open folder".into()),
+            ("[j/k]".into(), "scroll".into()),
+        ];
+
+        let can_retry = self
+            .episodes
+            .iter()
+            .any(|e| matches!(e.status, DownloadStatus::Failed))
+            && !self.episodes.iter().any(|e| {
+                matches!(
+                    e.status,
+                    DownloadStatus::Pending | DownloadStatus::Running { .. }
+                )
+            });
+
+        if can_retry {
+            helps.push(("[r]".into(), "retry failed".into()));
+        }
+
+        helps
+    }
+
     /// View
     pub fn view(&mut self, area: Rect, frame: &mut Frame) {
         let [completed_area, gauge_area, preview_area] = Layout::vertical([
@@ -267,8 +291,43 @@ impl DownloadsStepState {
     }
 
     /// Handle crossterm keys
-    pub fn handle_crossterm_key(&mut self, key_event: KeyEvent) -> Option<AnimeSamaPageStep> {
+    pub fn handle_crossterm_key(
+        &mut self,
+        tx: mpsc::Sender<ThreadEvent>,
+        key_event: KeyEvent,
+    ) -> Option<AnimeSamaPageStep> {
         match key_event.code {
+            KeyCode::Char('r') => {
+                if self.episodes.iter().any(|e| {
+                    matches!(
+                        e.status,
+                        DownloadStatus::Pending | DownloadStatus::Running { .. }
+                    )
+                }) {
+                    return None;
+                }
+
+                let failed: Vec<Episode> = self
+                    .episodes
+                    .iter()
+                    .filter(|e| matches!(e.status, DownloadStatus::Failed))
+                    .cloned()
+                    .collect();
+
+                if failed.is_empty() {
+                    return None;
+                }
+
+                for episode in &mut self.episodes {
+                    if matches!(episode.status, DownloadStatus::Failed) {
+                        episode.status = DownloadStatus::Pending;
+                    }
+                }
+
+                self.current_episode = None;
+                self.download_episodes(failed, tx);
+            }
+
             KeyCode::Enter => {
                 let _ = Command::new("xdg-open")
                     .arg(crate::download_dir().join(self.full_dir_path.join("/")))
@@ -312,7 +371,14 @@ impl DownloadsStepState {
 
     /// Start downloads
     pub fn start_downlaods(&mut self, tx: mpsc::Sender<ThreadEvent>) {
-        let mut episode_queue = self.episodes.clone();
+        self.download_episodes(self.episodes.clone(), tx);
+    }
+
+    fn download_episodes(
+        &mut self,
+        mut episode_queue: Vec<Episode>,
+        tx: mpsc::Sender<ThreadEvent>,
+    ) {
         let send_tx = tx.clone();
         let full_dir_path = self.full_dir_path.clone();
         let mut jeton = self.jeton.clone();
