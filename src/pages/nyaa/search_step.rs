@@ -90,7 +90,7 @@ impl SearchStepState {
                 + self.pagination.len().saturating_sub(1) * symbols::DOT.chars().count();
             let tab_layout = tab_layout.centered_horizontally(Constraint::Length(tab_width as u16));
 
-            let tabs = Tabs::new(self.pagination.iter().map(|p| format!(" {} ", p.0)))
+            let tabs = Tabs::new(self.pagination.iter().map(|p| p.0.to_string()))
                 .style(Color::Gray)
                 .highlight_style(Style::new().fg(Color::Black).bg(Color::Blue).bold())
                 .select(
