@@ -17,7 +17,46 @@ use crate::{
 };
 
 type NyaaResult = (String, String, String, String, String, String, String); // name, magnet_link, size, date, seeders, leechers, downloads
-type NyaaResultPagination = (u32, bool, String); // number, is_active, full_href
+
+#[derive(Clone)]
+pub enum NyaaPaginationItem {
+    Page {
+        number: u32,
+        is_active: bool,
+        full_href: String,
+    },
+    Ellipsis,
+}
+
+impl NyaaPaginationItem {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Page { number, .. } => number.to_string(),
+            Self::Ellipsis => "...".into(),
+        }
+    }
+
+    pub fn number(&self) -> Option<u32> {
+        match self {
+            Self::Page { number, .. } => Some(*number),
+            Self::Ellipsis => None,
+        }
+    }
+
+    pub fn href(&self) -> Option<&str> {
+        match self {
+            Self::Page { full_href, .. } if !full_href.is_empty() => Some(full_href),
+            _ => None,
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        match self {
+            Self::Page { is_active, .. } => *is_active,
+            Self::Ellipsis => false,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub enum NyaaDownloadStatus {
@@ -40,7 +79,7 @@ pub enum NyaaEvent {
     Search {
         poll: bool,
         search_result: Option<Vec<NyaaResult>>,
-        pagination: Option<Vec<NyaaResultPagination>>,
+        pagination: Option<Vec<NyaaPaginationItem>>,
         search_error_message: String,
     },
 

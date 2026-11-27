@@ -23,7 +23,7 @@ use crate::{
     pages::{
         InputMode, PageState,
         nyaa::{
-            NyaaEvent, NyaaPageStep, NyaaResult, NyaaResultPagination,
+            NyaaEvent, NyaaPageStep, NyaaPaginationItem, NyaaResult,
             downloads_step::DownloadsStepState,
         },
     },
@@ -33,7 +33,7 @@ pub struct SearchStepState {
     pub throbber_state: ThrobberState,
     pub result_list_state: ListState,
     pub result_list_items: Vec<NyaaResult>,
-    pub pagination: Vec<NyaaResultPagination>,
+    pub pagination: Vec<NyaaPaginationItem>,
     pub selected_page_index: usize,
     pub last_search_error_message: String,
     pub is_searching: bool,
@@ -85,12 +85,12 @@ impl SearchStepState {
             let tab_width = self
                 .pagination
                 .iter()
-                .map(|p| p.0.to_string().chars().count() + 2)
+                .map(|p| p.label().chars().count() + 2)
                 .sum::<usize>()
                 + self.pagination.len().saturating_sub(1) * symbols::DOT.chars().count();
             let tab_layout = tab_layout.centered_horizontally(Constraint::Length(tab_width as u16));
 
-            let tabs = Tabs::new(self.pagination.iter().map(|p| p.0.to_string()))
+            let tabs = Tabs::new(self.pagination.iter().map(|p| p.label()))
                 .style(Color::Gray)
                 .highlight_style(Style::new().fg(Color::Black).bg(Color::Blue).bold())
                 .select(
@@ -225,14 +225,15 @@ impl SearchStepState {
             }
 
             KeyCode::Char('h') if self.pagination.len() > 1 => {
-                let index =
-                    (self.selected_page_index + self.pagination.len() - 1) % self.pagination.len();
-                self.go_to_page(index, tx);
+                if let Some(index) = self.adjacent_page_index(false) {
+                    self.go_to_page(index, tx);
+                }
             }
 
             KeyCode::Char('l') if self.pagination.len() > 1 => {
-                let index = (self.selected_page_index + 1) % self.pagination.len();
-                self.go_to_page(index, tx);
+                if let Some(index) = self.adjacent_page_index(true) {
+                    self.go_to_page(index, tx);
+                }
             }
 
             KeyCode::Char(c @ '1'..='9') => {
@@ -294,7 +295,8 @@ impl SearchStepState {
 
             if let Some(pagination) = pagination {
                 self.pagination = pagination.clone();
-                self.selected_page_index = pagination.iter().position(|p| p.1).unwrap_or(0);
+                self.selected_page_index =
+                    pagination.iter().position(|p| p.is_active()).unwrap_or(0);
             }
 
             if !search_error_message.is_empty() {
@@ -326,8 +328,8 @@ impl SearchStepState {
         let page = self
             .pagination
             .iter()
-            .find(|p| p.1)
-            .map(|p| p.0)
+            .find(|p| p.is_active())
+            .and_then(|p| p.number())
             .unwrap_or(1);
         let url = self.page_url(page);
         self.fetch(tx, url);
@@ -339,17 +341,32 @@ impl SearchStepState {
             return;
         }
 
-        let Some(page) = self.pagination.get(index) else {
+        let Some(href) = self.pagination.get(index).and_then(|p| p.href()) else {
             return;
         };
-        if page.2.is_empty() {
-            return;
-        }
 
-        let url = page.2.clone();
+        let url = href.to_string();
         self.selected_page_index = index;
         self.result_list_state.select(Some(0));
         self.fetch(tx, url);
+    }
+
+    /// Find the next page tab, skipping ellipsis
+    fn adjacent_page_index(&self, forward: bool) -> Option<usize> {
+        let len = self.pagination.len();
+
+        (1..len).find_map(|offset| {
+            let index = if forward {
+                (self.selected_page_index + offset) % len
+            } else {
+                (self.selected_page_index + len - offset) % len
+            };
+
+            self.pagination
+                .get(index)
+                .filter(|p| p.number().is_some())
+                .map(|_| index)
+        })
     }
 
     /// Navigate to a page number
@@ -358,11 +375,19 @@ impl SearchStepState {
             return;
         }
 
-        if !self.pagination.iter().any(|p| p.0 == page && !p.1) {
+        if !self
+            .pagination
+            .iter()
+            .any(|p| p.number() == Some(page) && !p.is_active())
+        {
             return;
         }
 
-        if let Some(index) = self.pagination.iter().position(|p| p.0 == page) {
+        if let Some(index) = self
+            .pagination
+            .iter()
+            .position(|p| p.number() == Some(page))
+        {
             self.go_to_page(index, tx);
             return;
         }
@@ -474,7 +499,14 @@ impl SearchStepState {
                         }
 
                         let a = li.select(&a_sel).next()?;
-                        let number = a.text().collect::<String>().trim().parse::<u32>().ok()?;
+                        let text = a.text().collect::<String>();
+                        let text = text.trim();
+
+                        if text == "..." {
+                            return Some(NyaaPaginationItem::Ellipsis);
+                        }
+
+                        let number = text.parse::<u32>().ok()?;
                         let is_active = li.value().classes().any(|c| c == "active");
                         let full_href = a
                             .value()
@@ -482,9 +514,13 @@ impl SearchStepState {
                             .map(|href| format!("https://nyaa.si{}", href))
                             .unwrap_or_default();
 
-                        Some((number, is_active, full_href))
+                        Some(NyaaPaginationItem::Page {
+                            number,
+                            is_active,
+                            full_href,
+                        })
                     })
-                    .collect::<Vec<NyaaResultPagination>>();
+                    .collect::<Vec<NyaaPaginationItem>>();
 
                 let _ = query_tx.send(ThreadEvent::NyaaEvent(NyaaEvent::Search {
                     poll: false,
