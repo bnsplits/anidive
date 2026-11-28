@@ -9,7 +9,6 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     style::{Color, Style, Stylize},
-    symbols,
     text::{Line, Span},
     widgets::{Block, List, ListItem, ListState, Paragraph, Tabs},
 };
@@ -86,8 +85,7 @@ impl SearchStepState {
                 .pagination
                 .iter()
                 .map(|p| p.label().chars().count() + 2)
-                .sum::<usize>()
-                + self.pagination.len().saturating_sub(1) * symbols::DOT.chars().count();
+                .sum::<usize>();
             let tab_layout = tab_layout.centered_horizontally(Constraint::Length(tab_width as u16));
 
             let tabs = Tabs::new(self.pagination.iter().map(|p| format!(" {} ", p.label())))
@@ -97,7 +95,7 @@ impl SearchStepState {
                     self.selected_page_index
                         .min(self.pagination.len().saturating_sub(1)),
                 )
-                .divider(symbols::DOT)
+                .divider("")
                 .padding("", "");
 
             frame.render_widget(tabs, tab_layout);
