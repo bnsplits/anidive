@@ -94,16 +94,20 @@ impl DownloadsStepState {
                 percent,
                 speed,
                 eta,
+                seeders,
+                connections,
             }) => {
                 let gauge = Gauge::default()
                     .gauge_style(Style::new().fg(Color::Blue).bg(Color::Black))
                     .ratio(*percent as f64)
                     .label(
                         format!(
-                            "[{:.0}%] - [{}] - [ETA: {}]",
+                            "[{:.0}%] - [{}] - [ETA: {}] - [CN:{} | SD:{}]",
                             percent * 100.0,
                             if speed.is_empty() { "0B/s" } else { speed },
-                            if eta.is_empty() { "--:--" } else { eta }
+                            if eta.is_empty() { "--:--" } else { eta },
+                            connections,
+                            seeders
                         )
                         .bold(),
                     );
@@ -238,7 +242,9 @@ impl DownloadsStepState {
                                 "totalLength",
                                 "completedLength",
                                 "downloadSpeed",
-                                "followedBy"
+                                "followedBy",
+                                "numSeeders",
+                                "connections"
                             ]
                         ]),
                     )?;
@@ -277,12 +283,20 @@ impl DownloadsStepState {
                     } else {
                         "--:--".to_string()
                     };
+                    let count = |k: &str| {
+                        st[k]
+                            .as_str()
+                            .and_then(|s| s.parse::<u64>().ok())
+                            .unwrap_or(0)
+                    };
 
                     let _ = send_tx.send(ThreadEvent::NyaaEvent(NyaaEvent::Downloads {
                         status: NyaaDownloadStatus::Running {
                             percent,
                             speed: format!("{:.1} MB/s", speed / 1_000_000.0),
                             eta,
+                            seeders: count("numSeeders"),
+                            connections: count("connections"),
                         },
                     }));
 

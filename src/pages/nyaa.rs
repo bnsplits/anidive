@@ -65,6 +65,8 @@ pub enum NyaaDownloadStatus {
         percent: f32,
         speed: String,
         eta: String,
+        seeders: u64,
+        connections: u64,
     },
     Done,
     Failed,
