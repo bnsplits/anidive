@@ -49,6 +49,7 @@ pub fn download_mp4(episode: &Episode, extracted_url: &str, tx: Sender<ThreadEve
 
     let mut child: Child = Command::new("aria2c")
         .args(["--enable-rpc", "--rpc-listen-port=6800", "--quiet"])
+        .arg(format!("--stop-with-process={}", std::process::id()))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

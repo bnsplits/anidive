@@ -182,6 +182,7 @@ impl DownloadsStepState {
                         "--quiet",
                         "--seed-time=0",
                     ])
+                    .arg(format!("--stop-with-process={}", std::process::id()))
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .spawn()
